@@ -141,6 +141,7 @@ export interface StatusFacts {
 	readonly forkBaseline?: SessionSpend;
 	readonly advisorCost?: { readonly cost: number; readonly usingSubscription: boolean };
 	readonly pricingPeriod?: "peak" | "off-peak";
+	readonly ttftMs?: number | null;
 	readonly tokensPerSecond?: number | null;
 	readonly context: StatusContext;
 	readonly autoCompact: boolean;

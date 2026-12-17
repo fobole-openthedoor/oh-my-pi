@@ -83,6 +83,7 @@ export function galleryStatusFacts(overrides: Partial<StatusFacts> = {}): Status
 		usingSubscription: false,
 		advisorCost: { cost: 0.08, usingSubscription: false },
 		tokensPerSecond: 87.3,
+		ttftMs: 340,
 		context: { tokens, window: GALLERY_CONTEXT_WINDOW, percent: (tokens / GALLERY_CONTEXT_WINDOW) * 100 },
 		autoCompact: true,
 		compaction: { thresholdPercent: 90, speculationPercent: null },

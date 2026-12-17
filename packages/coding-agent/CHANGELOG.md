@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- Show cache hits, time to first token and throughput in status line presets.
+
+### Fixed
+
+- Limit retained unrecorded draft text to 64 MiB and skip reading worktree files larger than 256 MiB.
+- Pass session move details as a template context.
+
 ## [19.7.1] - 2026-12-17
 
 ### Breaking Changes

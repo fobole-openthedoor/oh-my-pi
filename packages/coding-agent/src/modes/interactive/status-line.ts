@@ -88,7 +88,15 @@ type StatusSession = AgentViewSession & StatusSessionExtras;
 
 type SessionFacts = Omit<
 	StatusFacts,
-	"context" | "compaction" | "tokensPerSecond" | "promptCache" | "jobs" | "jobGlance" | "speculation" | "slowModeLabel"
+	| "context"
+	| "compaction"
+	| "tokensPerSecond"
+	| "ttftMs"
+	| "promptCache"
+	| "jobs"
+	| "jobGlance"
+	| "speculation"
+	| "slowModeLabel"
 >;
 
 /** One viewed session's active-processing meter. */
@@ -296,6 +304,7 @@ export class SessionStatusLine implements StatusLineModel {
 			...(slowModeLabel ? { slowModeLabel } : {}),
 			speculation: this.#speculation(),
 			tokensPerSecond: this.#rate(),
+			ttftMs: statusLineHost.calculateTtftMs(this.#session.messages, this.#session.isStreaming === true),
 			...(this.#segments().includes("cache") ? { promptCache } : {}),
 		};
 	});

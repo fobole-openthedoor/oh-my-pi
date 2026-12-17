@@ -1367,6 +1367,33 @@ describe("selective commit flow", () => {
 			return repo;
 		}
 
+		it("keeps over-budget text as a frozen blob without charging journaled edits", async () => {
+			const repo = await emptyRepo();
+			await repo.edit({ "keep.ts": "export const keep = 1;\n" });
+			await Bun.write(repo.at("note.txt"), "first version\n");
+			const draft = await repo.draft({ textBudgetBytes: 0 });
+			expect(draft.show("note.txt")).toContain("draft text budget");
+			expect(draft.show("keep.ts")).toContain("export const keep = 1");
+			await Bun.write(repo.at("note.txt"), "later version\n");
+			draft.take({ path: "note.txt" });
+			await repo.commit(draft, "chore: saved snapshot");
+			expect(await repo.git("show", "HEAD:note.txt")).toBe("first version\n");
+		});
+
+		it("leaves files above 256 MiB unread and refuses to commit them", async () => {
+			const repo = await emptyRepo();
+			const handle = await fs.open(repo.at("corpus.jsonl"), "w");
+			try {
+				await handle.truncate(256 * 1024 * 1024 + 1);
+			} finally {
+				await handle.close();
+			}
+			const draft = await repo.draft();
+			expect(draft.show("corpus.jsonl")).toContain("not read");
+			draft.take({ path: "corpus.jsonl" });
+			await expect(repo.commit(draft, "chore: corpus")).rejects.toThrow(/corpus\.jsonl is 257 MiB/);
+		});
+
 		it("converts large unrelated files one at a time", async () => {
 			const repo = await largeUnrelatedRepo();
 			// Spy on the native conversion, recording the paths each call converts together.

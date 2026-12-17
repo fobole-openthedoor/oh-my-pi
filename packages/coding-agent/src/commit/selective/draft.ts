@@ -44,6 +44,8 @@ import { formatTextPatch } from "./patch";
 
 /** Files above this size are selected whole, without line attribution. */
 const MAX_TEXT_BYTES = 4 * 1024 * 1024;
+const MAX_WHOLE_BYTES = 256 * 1024 * 1024;
+const DEFAULT_TEXT_BUDGET = 64 * 1024 * 1024;
 /** Git mode of a symlink. */
 const SYMLINK_MODE = "120000";
 /** Concurrent file reads while building a draft. */
@@ -62,6 +64,8 @@ export type ScopeSpec = string | readonly string[] | undefined;
 
 /** Inputs for {@link createDraft}. */
 export interface DraftSource {
+	/** Maximum retained bytes of text without journal entries. */
+	textBudgetBytes?: number;
 	cwd: string;
 	/** Journal of the session's agent tree; `null` when the session keeps no artifacts (nothing is attributed). */
 	journal: ChangeJournal | null;
@@ -96,7 +100,7 @@ export type SelectedChange =
  * Why a file has no line attribution and is committed whole: binary, non-UTF-8, or oversized
  * content; a symlink on either side; or a mode change with identical content.
  */
-type WholeReason = "content" | "symlink" | "mode" | "gitlink";
+type WholeReason = "budget" | "oversize" | "content" | "symlink" | "mode" | "gitlink";
 
 /** What to select or deselect: a path (exact, glob, or unique suffix), hunk/unit ids, and/or a regex over change lines. */
 export interface SelectionTarget {
@@ -140,6 +144,7 @@ interface WholeFileChange extends FileChangeBase {
 	/** Set exactly for a whole-file change: frozen object ids and the display reason. */
 	whole: {
 		reason: WholeReason;
+		unreadBytes?: number;
 		before: WholeFileState | null;
 		after: WholeFileState | null;
 	};
@@ -332,6 +337,7 @@ export async function createDraft(source: DraftSource): Promise<Draft> {
 	const recent = head && byPath.size > 0 ? await recentCommits(repo, head, byPath, source.signal) : [];
 	const files: FileChange[] = [];
 	const skipped: string[] = [];
+	const budget = { remaining: source.textBudgetBytes ?? DEFAULT_TEXT_BUDGET };
 	const load = (entry: { path: string }) =>
 		loadFile(
 			repo,
@@ -340,6 +346,7 @@ export async function createDraft(source: DraftSource): Promise<Draft> {
 			entry.path,
 			byPath.get(entry.path) ?? [],
 			source.journal,
+			budget,
 			source.signal,
 		);
 	for (const chunk of await readChunks(root, dirty)) {
@@ -485,6 +492,7 @@ async function loadFile(
 	file: string,
 	records: readonly ChangeRecord[],
 	journal: ChangeJournal | null,
+	budget: { remaining: number },
 	signal?: AbortSignal,
 ): Promise<FileChange | PendingFile | "skip" | undefined> {
 	const absolute = path.join(root, file);
@@ -512,6 +520,7 @@ async function loadFile(
 			counts: { added: 0, removed: 0 },
 		};
 	}
+	let unreadBytes: number | undefined;
 	let workBytes: Uint8Array | null = null;
 	let mode: string | null = null;
 	try {
@@ -522,7 +531,8 @@ async function loadFile(
 		} else if (!stat.isFile()) return "skip";
 		else {
 			mode = stat.mode & 0o111 ? "100755" : "100644";
-			workBytes = await fs.readFile(absolute);
+			if (stat.size > MAX_WHOLE_BYTES) unreadBytes = stat.size;
+			else workBytes = await fs.readFile(absolute);
 		}
 	} catch (error) {
 		if (!isEnoent(error)) throw error;
@@ -537,6 +547,14 @@ async function loadFile(
 		editors: [...new Set(records.map(record => record.agent))],
 		counts: { added: 0, removed: 0 },
 	};
+	if (unreadBytes !== undefined) {
+		return {
+			...base,
+			head: null,
+			work: null,
+			whole: { reason: "oversize", unreadBytes, before: null, after: null },
+		};
+	}
 	// Freeze the captured bytes, not a rendered patch: drafts retain only a blob id,
 	// and selected paths render from the object database when the commit is built.
 	// Regular files are stored in their git form (`stored`, as `git add` would store
@@ -590,6 +608,11 @@ async function loadFile(
 			const workText = gitForm === null ? null : decodeText(gitForm);
 			if (headText === undefined || workText === undefined) return whole("content", gitForm);
 			if (headText === workText) return head.mode === mode ? undefined : whole("mode", gitForm);
+			if (records.length === 0) {
+				const bytes = (headBytes?.byteLength ?? 0) + (gitForm?.byteLength ?? 0);
+				if (bytes > budget.remaining) return whole("budget", gitForm);
+				budget.remaining -= bytes;
+			}
 			const headLines = toLines(headText);
 			const workLines = toLines(workText);
 			const edits = snapshots?.map((snapshot): RecordedEdit => ({
@@ -658,6 +681,10 @@ function modeChange(file: FileChange): string {
 /** What a whole-file change is, for the summary and `show()`. */
 function wholeLabel(file: WholeFileChange): string {
 	switch (file.whole.reason) {
+		case "oversize":
+			return "large file over 256 MiB, not read";
+		case "budget":
+			return "draft text budget exceeded";
 		case "gitlink":
 			return `gitlink ${file.whole.before?.id} → ${file.whole.after?.id}`;
 		case "symlink":
@@ -723,7 +750,12 @@ export class Draft {
 		for (const file of this.#files) {
 			if (file.whole) {
 				if (!file.wholeSelected) continue;
-				const { reason, before, after } = file.whole;
+				const { reason, before, after, unreadBytes } = file.whole;
+				if (unreadBytes !== undefined) {
+					throw new Error(
+						`${file.path} is ${Math.ceil(unreadBytes / 1024 / 1024)} MiB, exceeding the 256 MiB whole-file limit.`,
+					);
+				}
 				if (reason === "gitlink") {
 					// Gitlink ids name submodule commits, not blobs: commit the pointer as git renders it.
 					changes.push({

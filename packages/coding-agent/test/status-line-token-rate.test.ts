@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
-import { calculateTokensPerSecond } from "@oh-my-pi/pi-coding-agent/utils/token-rate";
+import { calculateTokensPerSecond, calculateTtftMs } from "@oh-my-pi/pi-coding-agent/utils/token-rate";
 import { segmentText, statusFacts } from "./helpers/session-status-line";
 
 function assistant(output: number, overrides: Partial<AssistantMessage> = {}): AssistantMessage {
@@ -53,5 +53,19 @@ describe("token rate calculation", () => {
 		{ name: "no output tokens", message: assistant(0), rate: null },
 	])("rate from $name", ({ message, streaming = false, now, rate }) => {
 		expect(calculateTokensPerSecond([message], streaming, now)).toBe(rate);
+	});
+});
+
+describe("ttft status-line segment", () => {
+	it("shows subsecond and longer waits and hides missing readings", () => {
+		expect(segmentText("ttft", statusFacts({ ttftMs: 340 }))).toContain("TTFT 340ms");
+		expect(segmentText("ttft", statusFacts({ ttftMs: 1240 }))).toContain("TTFT 1.2s");
+		expect(segmentText("ttft", statusFacts({ ttftMs: null }))).toBeNull();
+	});
+
+	it("uses reported latency or the live wait before output", () => {
+		expect(calculateTtftMs([assistant(1, { ttft: 880 })], false)).toBe(880);
+		expect(calculateTtftMs([assistant(0)], true, 1450)).toBe(450);
+		expect(calculateTtftMs([assistant(1)], true, 1450)).toBeNull();
 	});
 });

@@ -777,6 +777,12 @@ export function segmentView(
 				(usage.orchestrationOutput ?? 0);
 			return statSeg(input, total, "tokens", "statusLineSpend");
 		}
+		case "ttft": {
+			const ms = facts.ttftMs;
+			if (!ms || ms < 0 || !Number.isFinite(ms)) return null;
+			const value = ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
+			return view(input, [], [{ t: `TTFT ${value}`, s: "statusLineOutput" }]);
+		}
 		case "token_rate": {
 			const rate = facts.tokensPerSecond;
 			if (!rate) return null;
