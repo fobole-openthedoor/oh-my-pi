@@ -1,0 +1,7 @@
+modelRoles:
+  smol: beefsms/happy/Daybreak-V2
+  plan: beefsms/happy/Daybreak-V2
+  commit: beefsms/happy/Daybreak-V2
+  vision: beefsms/happy/Daybreak-V2:low
+  compact: beefsms/happy/Daybreak-V2
+  default: beefsms/happy/glm-5.3-plus
